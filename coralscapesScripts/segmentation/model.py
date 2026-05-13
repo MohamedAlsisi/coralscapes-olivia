@@ -37,7 +37,15 @@ def get_batch_predictions(data, model, device, loss_fn = None):
  
         if(loss_fn):
             outputs = model(inputs)
-            loss = loss_fn(outputs, labels)
+            # Extract logits tensor from HuggingFace or dict outputs
+            logits = outputs
+            if hasattr(outputs, "logits"):
+                logits = outputs.logits
+            elif isinstance(outputs, dict) and "out" in outputs:
+                logits = outputs["out"]
+            # Interpolate logits to match label spatial dims
+            logits = torch.nn.functional.interpolate(logits, size=labels.shape[-2:], mode="bilinear", align_corners=False)
+            loss = loss_fn(logits, labels)
         else:
             outputs = model(inputs, labels = labels)
 
@@ -57,7 +65,7 @@ def get_batch_predictions(data, model, device, loss_fn = None):
     if(isinstance(outputs, dict) and "out" in outputs):
         outputs = outputs["out"]
 
-    if(hasattr(outputs, "loss")):
+    if(loss is None and hasattr(outputs, "loss")):
         loss = outputs.loss
 
     return outputs, loss 
@@ -118,14 +126,14 @@ class Benchmark_Run:
         elif(model_name == "segformer-mit-b2"):
             pretrained_model_name = "nvidia/mit-b2"
             self.model = SegformerForSemanticSegmentation.from_pretrained(
-                pretrained_model_name, id2label={i:i for i in range(0, N_classes)}, 
+                pretrained_model_name, id2label={i:str(i) for i in range(0, N_classes)}, 
                 semantic_loss_ignore_index = 0, ignore_mismatched_sizes=True
             )
 
         elif(model_name == "segformer-mit-b5"):
             pretrained_model_name = "nvidia/mit-b5"
             self.model = SegformerForSemanticSegmentation.from_pretrained(
-                pretrained_model_name, id2label={i:i for i in range(0, N_classes)}, 
+                pretrained_model_name, id2label={i:str(i) for i in range(0, N_classes)}, 
                 semantic_loss_ignore_index = 0, ignore_mismatched_sizes=True
             )
 
@@ -139,7 +147,7 @@ class Benchmark_Run:
 
         elif(model_name == "linear-dinov2-base"):
             self.model = Dinov2ForSemanticSegmentation.from_pretrained("facebook/dinov2-base", 
-                                                                       id2label={i:i for i in range(0, N_classes)}, 
+                                                                       id2label={i:str(i) for i in range(0, N_classes)}, 
                                                                        num_labels=N_classes)
         else:
             raise ValueError("Model not found")
@@ -195,43 +203,83 @@ class Benchmark_Run:
 
         if(training_hyperparameters.loss):
             loss = training_hyperparameters.loss.pop("type", None)
-            self.loss = get_loss_fn(loss, training_hyperparameters.loss)
+            
+            # Extract weights if provided
+            class_weights = training_hyperparameters.pop("class_weights", None)
+            if class_weights is not None:
+                class_weights = class_weights.to(device)
+                
+            self.loss = get_loss_fn(loss, training_hyperparameters.loss, weight=class_weights)
         else:
             self.loss = None # In the case of HF models, the loss is already included in the model
 
         self.eval = training_hyperparameters.eval
 
+        # Gradient clipping (optional, set via grad_clip in config)
+        self.grad_clip = training_hyperparameters.pop("grad_clip", None)
+
+        # Mixed precision (BF16 on A100)
+        self.amp = training_hyperparameters.pop("amp", False)
+        self.amp_dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
+        self.scaler = torch.amp.GradScaler('cuda', enabled=(self.amp and self.amp_dtype == torch.float16))
+
     def train_epoch(self, train_loader):
         running_loss = 0.
+        total_samples = 0
 
         for i, data in tqdm(enumerate(train_loader)):
             self.optimizer.zero_grad() 
             preprocessed_batch = preprocess_batch(data, self.preprocessor)
-            outputs, loss = get_batch_predictions(preprocessed_batch, self.model, self.device, loss_fn = self.loss)
-            loss.backward()
-            self.optimizer.step()
-            running_loss += loss.item()
+            
+            if self.amp:
+                with torch.autocast(device_type='cuda', dtype=self.amp_dtype):
+                    outputs, loss = get_batch_predictions(preprocessed_batch, self.model, self.device, loss_fn = self.loss)
+                self.scaler.scale(loss).backward()
+                if self.grad_clip is not None:
+                    self.scaler.unscale_(self.optimizer)
+                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                self.scaler.step(self.optimizer)
+                self.scaler.update()
+            else:
+                outputs, loss = get_batch_predictions(preprocessed_batch, self.model, self.device, loss_fn = self.loss)
+                loss.backward()
+                if self.grad_clip is not None:
+                    torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.grad_clip)
+                self.optimizer.step()
+            
+            batch_size = data[0].shape[0] if isinstance(data, (tuple, list)) else len(data["pixel_values"])
+            running_loss += loss.item() * batch_size
+            total_samples += batch_size
 
-        return running_loss / (i+1)
+        return running_loss / max(total_samples, 1)
 
     def validation_epoch(self, val_loader):
         running_loss = 0.
+        total_samples = 0
 
         with torch.no_grad():
             for i, data in tqdm(enumerate(val_loader)):   
-                if(len(data[0])==1): # If the batch size is one we skip 
-                    i = i-1
+                batch_size = data[0].shape[0] if isinstance(data, (tuple, list)) else len(data["pixel_values"])
+                if(batch_size==1): # If the batch size is one we skip 
                     continue
+                    
                 if(self.eval and self.eval.sliding_window):
                     input_windows, label_windows = get_windows(data, self.eval.window, self.eval.stride, self.eval.window_target, self.eval.stride_target)
                     input_windows = input_windows.view(-1, *input_windows.shape[-3:])
                     label_windows = label_windows.view(-1, *label_windows.shape[-2:])                    
                     data = (input_windows, label_windows)
+                    
                 preprocessed_batch = preprocess_batch(data, self.preprocessor)
-                outputs, loss = get_batch_predictions(preprocessed_batch, self.model, self.device, loss_fn = self.loss)
-                running_loss += loss.item()
+                if self.amp:
+                    with torch.autocast(device_type='cuda', dtype=self.amp_dtype):
+                        outputs, loss = get_batch_predictions(preprocessed_batch, self.model, self.device, loss_fn = self.loss)
+                else:
+                    outputs, loss = get_batch_predictions(preprocessed_batch, self.model, self.device, loss_fn = self.loss)
+                
+                running_loss += loss.item() * batch_size
+                total_samples += batch_size
 
-        return running_loss / (i+1)    
+        return running_loss / max(total_samples, 1)    
     
     def print_trainable_parameters(self):
         """

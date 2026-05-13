@@ -5,7 +5,8 @@ import albumentations as A
 from torch.utils.data import DataLoader
 from coralscapesScripts.datasets.dataset import Coralscapes
 from coralscapesScripts.datasets.preprocess import get_preprocessor
-from coralscapesScripts.datasets.utils import calculate_weights
+from coralscapesScripts.datasets.utils import calculate_weights, calculate_inverse_frequency_weights
+import os
 
 from coralscapesScripts.segmentation.model import Benchmark_Run
 from coralscapesScripts.segmentation.benchmarking import launch_benchmark
@@ -56,7 +57,12 @@ test_loader = DataLoader(test_dataset, batch_size=cfg.data.batch_size_eval, shuf
 
 print(len(train_loader), len(val_loader), len(test_loader))
 
-weight = calculate_weights(train_dataset).to(device) if(cfg.data.weight) else None
+if cfg.data.get('weight', False):
+    print("Computing Median Inverse Frequency Balancing class weights...")
+    weight = calculate_inverse_frequency_weights(train_dataset).to(device)
+    cfg.training.class_weights = weight
+else:
+    cfg.training.class_weights = None
 
 benchmark_run = Benchmark_Run(run_name = cfg.run_name, model_name = cfg.model.name, 
                                     N_classes = train_dataset.N_classes, device= device, 
@@ -65,15 +71,30 @@ benchmark_run = Benchmark_Run(run_name = cfg.run_name, model_name = cfg.model.na
                                     lora_kwargs = cfg.lora,
                                     training_hyperparameters = cfg.training)
 
+# --- Resume from checkpoint ---
+resume_epoch = 0
+if cfg.training.get('resume_from', None):
+    print(f"Loading checkpoint from: {cfg.training.resume_from}")
+    checkpoint = torch.load(cfg.training.resume_from, map_location=device)
+    benchmark_run.model.load_state_dict(checkpoint['model_state_dict'])
+    benchmark_run.optimizer.load_state_dict(checkpoint['optimizer_state_dict'])
+    if hasattr(benchmark_run, 'scheduler') and checkpoint.get('scheduler_state_dict') is not None:
+        benchmark_run.scheduler.load_state_dict(checkpoint['scheduler_state_dict'])
+    resume_epoch = checkpoint['epoch'] + 1
+    print(f"Resumed from epoch {checkpoint['epoch']}. Starting at epoch {resume_epoch}.")
+
 logger = Logger(
     project = cfg.logger.wandb_project,
     benchmark_run = benchmark_run,
     log_epochs = cfg.logger.log_epochs,
+    log_epochs_per_class = cfg.logger.get("log_epochs_per_class", 25),
     config = cfg_logger,
-    checkpoint_dir = "/scratch/domazeto"
+    checkpoint_dir = "/cluster/projects/nn10058k/alsisi/repos/coralscapesScripts/checkpoints",
+    group = cfg.logger.get("group", None),
+    tags = list(cfg.logger.get("tags", [])) or None,
 )
 
 benchmark_run.print_trainable_parameters()
 
-benchmark_metrics = launch_benchmark(train_loader, val_loader, test_loader, benchmark_run, logger = logger)
+benchmark_metrics = launch_benchmark(train_loader, val_loader, test_loader, benchmark_run, logger = logger, start_epoch=resume_epoch)
 save_benchmark_run(benchmark_run, benchmark_metrics)

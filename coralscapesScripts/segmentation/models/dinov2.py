@@ -43,7 +43,7 @@ class Dinov2ForSemanticSegmentation(Dinov2PreTrainedModel):
             # important: we're going to use 0 here as ignore index instead of the default -100
             # as we don't want the model to learn to predict background
             loss_fct = torch.nn.CrossEntropyLoss(ignore_index=0)
-            loss = loss_fct(logits.squeeze(), labels.squeeze())
+            loss = loss_fct(logits, labels)
 
         return SemanticSegmenterOutput(
             loss=loss,
@@ -107,7 +107,7 @@ class DPTDinov2ForSemanticSegmentation(torch.nn.Module):
             # important: we're going to use 0 here as ignore index instead of the default -100
             # as we don't want the model to learn to predict background
             loss_fct = torch.nn.CrossEntropyLoss(ignore_index=0)
-            loss = loss_fct(logits.squeeze(), labels.squeeze())
+            loss = loss_fct(logits, labels)
 
         return SemanticSegmenterOutput(
             loss=loss,

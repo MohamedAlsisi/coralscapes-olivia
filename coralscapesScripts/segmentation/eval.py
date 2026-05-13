@@ -2,7 +2,7 @@ import numpy as np
 
 import torch 
 
-from torchmetrics.classification import Accuracy, JaccardIndex
+from torchmetrics.classification import Accuracy, JaccardIndex, F1Score, ConfusionMatrix
 from torchmetrics.segmentation import MeanIoU
 
 from coralscapesScripts.visualization import denormalize_image, color_label
@@ -68,7 +68,10 @@ class Evaluator:
         else:
             self.metric_dict = {
                                 "accuracy": Accuracy(task="multiclass" if N_classes > 2 else "binary", num_classes=int(N_classes), ignore_index = 0).to(device),
-                                "mean_iou": JaccardIndex(task="multiclass" if N_classes > 2 else "binary", num_classes=int(N_classes), ignore_index = 0).to(device)
+                                "mean_iou": JaccardIndex(task="multiclass" if N_classes > 2 else "binary", num_classes=int(N_classes), ignore_index = 0).to(device),
+                                "per_class_iou": JaccardIndex(task="multiclass" if N_classes > 2 else "binary", num_classes=int(N_classes), ignore_index=0, average=None).to(device),
+                                "per_class_f1": F1Score(task="multiclass" if N_classes > 2 else "binary", num_classes=int(N_classes), ignore_index=0, average=None).to(device),
+                                "confusion_matrix": ConfusionMatrix(task="multiclass" if N_classes > 2 else "binary", num_classes=int(N_classes), ignore_index=0).to(device)
                                 }
         self.preprocessor = preprocessor
         self.eval = eval_params
@@ -126,7 +129,15 @@ class Evaluator:
             self.metric_dict[metric_name].reset()
         
         return metric_results
-
+        
+    def get_confusion_matrix(self):
+        """
+        Returns the raw confusion matrix from the metric_dict if available.
+        This provides a manual way to pull the matrix without evaluating a full split.
+        """
+        if "confusion_matrix" in self.metric_dict:
+            return self.metric_dict["confusion_matrix"].compute().cpu().numpy()
+        return None
 
     def evaluate_image(self, dataloader: torch.utils.data.dataloader.DataLoader, model: torch.nn.Module, split = "val", epoch = 0):
         """

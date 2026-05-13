@@ -1,0 +1,89 @@
+# DPT DINOv2-Giant LoRA v4 — EPFL Exact Reproduction
+#
+# Root-cause fixes vs v2:
+#   1. [CRITICAL] lr_multiplier: 0.1 → backbone gets 5e-6, head/LoRA gets 5e-5 (10x differential)
+#   2. [CRITICAL] lr: 0.0005 → 0.00005 (5e-5, matching EPFL head LR)
+#   3. [CRITICAL] weight_decay: 0.05 → 0.01 (EPFL uses 1e-2)
+#   4. data.weight: True → False (EPFL uses no class weighting)
+#   5. Augmentation stripped to EPFL spec: HorizontalFlip only (no VFlip/ColorJitter/etc.)
+#   6. scheduler total_iters: 1000 → 365 (matches training epoch count)
+#   7. epochs: 1000 → 365 (EPFL trained DPT-LoRA for 365 epochs)
+#   8. No label smoothing (EPFL uses none)
+#
+# Reference: EPFL paper — AdamW lr=5e-5 (5e-6 for backbone, ×10 for LoRA),
+#            weight_decay=1e-2, PolynomialLR power=1, 365 epochs.
+
+run_name: "dpt-dinov2-giant_lora_v4_epfl_run"
+
+logger:
+  wandb_project: "coralscapes"
+  log_epochs: 5
+  log_epochs_per_class: 25
+  group: "dpt-dinov2-giant"
+  tags:
+    - "dpt"
+    - "dinov2-giant"
+    - "lora"
+    - "v4"
+    - "epfl-exact"
+
+data:
+  batch_size: 8
+  batch_size_eval: 8
+  weight: False             # EPFL uses NO class weighting
+
+augmentation:
+  train:
+    Resize:
+      width: 1036
+      height: 518
+    HorizontalFlip:
+      p: 0.5               # EPFL spec: ONLY horizontal flip augmentation
+    RandomCrop:
+      width: 518
+      height: 518
+    Normalize:
+      mean: [0.485, 0.456, 0.406]
+      std: [0.229, 0.224, 0.225]
+  val:
+    Resize:
+      width: 1036
+      height: 518
+    Normalize:
+      mean: [0.485, 0.456, 0.406]
+      std: [0.229, 0.224, 0.225]
+  test:
+    Resize:
+      width: 1036
+      height: 518
+    Normalize:
+      mean: [0.485, 0.456, 0.406]
+      std: [0.229, 0.224, 0.225]
+
+model:
+  name: "dpt-dinov2-giant"
+
+training:
+  epochs: 365              # EPFL trained DPT-LoRA for 365 epochs
+  amp: True
+  grad_clip: 1.0           # Gradient clipping safety net (not in EPFL spec, safe to keep)
+  loss:
+    type: "cross_entropy"  # Standard CE, no label smoothing, no class weights
+  optimizer:
+    type: torch.optim.AdamW
+    lr: 0.00005            # 5e-5 for head + LoRA adapters (EPFL spec)
+    weight_decay: 0.01     # EPFL: 1e-2
+    lr_multiplier: 0.1     # Backbone gets lr × 0.1 = 5e-6 (EPFL spec: 10x differential)
+    backbone_regex: "backbone"
+  scheduler:
+    type: torch.optim.lr_scheduler.PolynomialLR
+    power: 1
+    total_iters: 365       # Must match epoch count so LR → 0 at end of training
+  eval:
+    transform_target: False  # Val labels kept at 2048×1024 (original resolution)
+
+lora:
+  r: 16
+  lora_alpha: 16
+  lora_dropout: 0.1
+  modules_to_save: ["head"]

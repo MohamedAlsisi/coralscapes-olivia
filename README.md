@@ -208,8 +208,22 @@ There are several options to use the models fine-tuned on Coralscapes:
 - You can use the online Hugging Face gradio [demo](https://huggingface.co/spaces/EPFL-ECEO/coralscapes_demo).  
 
 
-### Semantic Segmentation Fine-tuning
-To fine-tune an existing model checkpoint on a custom dataset, please follow the guide at `nbs/fine_tune.ipynb`.
+## Benchmarking Baseline Models on SLURM
+We have structured our model training code to work seamlessly with SLURM scheduling. To launch the fully configured, 1000-epoch baseline models (e.g. DPT and SegFormer):
+```bash
+sbatch workdir/train_dpt_giant_lora.sh
+sbatch workdir/train_segformer_b5_stronger_aug.sh
+```
+The logs will automatically be tracked inside the local `logs/` directory, and model weight increments are saved iteratively in `checkpoints/`.
+
+### Run Comprehensive Baseline Evaluation
+After your models finish training, you can rigorously evaluate their multi-class inference performance (extracting test mIoU, absolute Accuracy, Confusion Matrices, and top confusions directly into a JSON data report) by running the automated evaluation script:
+```bash
+cd scripts
+python evaluate_baseline.py --config ../configs/dpt-dinov2-giant_lora.yaml
+python evaluate_baseline.py --config ../configs/segformer-mit-b5_stronger_aug.yaml
+```
+The results tables will print beautifully to your bash terminal, and will save the final raw `.json` arrays directly to `workdir/eval_results/`!
 
 ## Benchmarking Results
 | Method                          | Test Accuracy | Test mIoU  |

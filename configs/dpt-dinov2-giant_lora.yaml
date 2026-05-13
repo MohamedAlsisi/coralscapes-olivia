@@ -9,6 +9,18 @@
 
 run_name: "dpt-dinov2-giant_lora_run"
 
+logger:
+  wandb_project: "coralscapes"
+  log_epochs: 5
+  log_epochs_per_class: 25
+  group: "dpt-dinov2-giant"        # Groups all DPT runs together on the dashboard
+  tags:
+    - "dpt"
+    - "dinov2-giant"
+    - "lora"
+    - "full-run"
+
+
 data:
   batch_size: 8
   batch_size_eval: 8

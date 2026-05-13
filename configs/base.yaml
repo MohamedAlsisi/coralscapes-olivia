@@ -5,7 +5,7 @@ logger:
   log_epochs: 5
 
 data:
-  root: "../../coralscapes"
+  root: "/cluster/projects/nn10058k/alsisi/datasets/coralscapes_raw/coralscapes"
   batch_size: 16
   batch_size_eval: 16
   weight: False

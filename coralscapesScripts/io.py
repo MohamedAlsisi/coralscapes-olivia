@@ -93,6 +93,7 @@ def get_parser():
     
     parser.add_argument("--inputs", type=str, help="path to directory with images")
     parser.add_argument("--outputs", type=str, help="path to directory to save outputs")
+    parser.add_argument("--resume-from", type=str, help="path to checkpoint to resume training from")
 
     return parser
 
@@ -121,6 +122,8 @@ def update_config_with_args(config, args):
         config['logger']['wandb_project'] = args.wandb_project
     if args.log_epochs:
         config['logger']['log_epochs'] = args.log_epochs
+    if args.resume_from:
+        config['training']['resume_from'] = args.resume_from
 
     return config
 

@@ -1,16 +1,34 @@
 *.egg-info
 .micromamba
 *.pyc
+__pycache__/
+.DS_Store
 
+# Ignore large/temp files and directories
+checkpoints/
+logs/
+assets/
+workdir/core
+core
+experiments/*/restored_images/
+experiments/**/*.png
+underwater-hl/images/
+*.log
+
+# Ignore training outputs
 *nbs/benchmark_run_results
 *nbs/model_checkpoints
 *nbs/wandb
+*benchmark_runs/benchmark_run_results/
+*benchmark_runs/model_checkpoints/
+*benchmark_runs/wandb/
+*slurm_jobs/benchmark_run_results/
+*slurm_jobs/model_checkpoints/
+*slurm_jobs/wandb/
 
-*benchmark_runs/benchmark_run_results
-*benchmark_runs/model_checkpoints
-*benchmark_runs/wandb
-
-*slurm_jobs/benchmark_run_results
-*slurm_jobs/model_checkpoints
-*slurm_jobs/wandb
-
+# If a directory is ignored, its contents are ignored
+benchmark_runs/
+slurm_jobs/
+node_modules/
+dist/
+build/
