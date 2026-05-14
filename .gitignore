@@ -27,7 +27,6 @@ underwater-hl/images/
 *slurm_jobs/wandb/
 
 # If a directory is ignored, its contents are ignored
-benchmark_runs/
 slurm_jobs/
 node_modules/
 dist/
