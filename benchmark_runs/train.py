@@ -57,12 +57,18 @@ test_loader = DataLoader(test_dataset, batch_size=cfg.data.batch_size_eval, shuf
 
 print(len(train_loader), len(val_loader), len(test_loader))
 
-if cfg.data.get('weight', False):
-    print("Computing Median Inverse Frequency Balancing class weights...")
-    weight = calculate_inverse_frequency_weights(train_dataset).to(device)
-    cfg.training.class_weights = weight
-else:
-    cfg.training.class_weights = None
+
+#TODO add arg to use calculate_inverse_frequency_weights if needed later -H
+# if cfg.data.get('weight', False):
+#     print("Computing Median Inverse Frequency Balancing class weights...")
+#     weight = calculate_inverse_frequency_weights(train_dataset).to(device)
+#     cfg.training.class_weights = weight
+# else:
+#     cfg.training.class_weights = None
+
+#TODO Why weight is never used? It is a dead variable even in the original repo -H
+#TODO maybe weight should be plumbed into get_loss_fn? -H
+weight = calculate_weights(train_dataset).to(device) if(cfg.data.weight) else None #added back calculate_weights -H
 
 benchmark_run = Benchmark_Run(run_name = cfg.run_name, model_name = cfg.model.name, 
                                     N_classes = train_dataset.N_classes, device= device, 
