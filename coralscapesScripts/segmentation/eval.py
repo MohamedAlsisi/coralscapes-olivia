@@ -51,7 +51,7 @@ def get_batch_predictions_eval(data, model, device, preprocessor = None):
     return outputs
 
 class Evaluator:
-    def __init__(self, N_classes: int, device:torch.device = "cuda", metric_dict: dict = None, preprocessor = None, eval_params: dict = None):
+    def __init__(self, N_classes: int, device:torch.device = "cuda", metric_dict: dict = None, preprocessor = None, eval_params: dict = None, amp: bool = False, amp_dtype = None):
         """
         Initializes the evaluation class with specified metrics. Currently usable for classification and semantic segmentation tasks.
         Args:
@@ -60,6 +60,8 @@ class Evaluator:
             metric_dict (dict, optional): Dictionary containing the metrics to be computed. If None, default metrics are used: accuracy and mean_iou.
             preprocessor (object, optional): Preprocessor object for post-processing the segmentation outputs. Defaults to None.
             eval_params (dict, optional): Evaluation parameters for sliding window inference. Defaults to None.
+            amp (bool, optional): Whether to run the metric forward pass under autocast, matching the train/loss forward precision. Defaults to False.
+            amp_dtype (torch.dtype, optional): Autocast dtype. Defaults to bfloat16 when supported, else float16.
         """
         self.device = device
         self.N_classes = N_classes
@@ -75,6 +77,8 @@ class Evaluator:
                                 }
         self.preprocessor = preprocessor
         self.eval = eval_params
+        self.amp = amp
+        self.amp_dtype = amp_dtype if amp_dtype is not None else (torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float16)
 
     def evaluate_model(self, dataloader: torch.utils.data.dataloader.DataLoader, model: torch.nn.Module, split = "val"):
         """
@@ -107,14 +111,15 @@ class Evaluator:
                     vdata = (input_windows, label_windows)
 
                 preprocessed_batch = preprocess_batch(vdata, self.preprocessor)
-                voutputs = get_batch_predictions_eval(preprocessed_batch, model, self.device, preprocessor=self.preprocessor)
+                with torch.autocast(device_type='cuda', dtype=self.amp_dtype, enabled=self.amp):
+                    voutputs = get_batch_predictions_eval(preprocessed_batch, model, self.device, preprocessor=self.preprocessor)
 
                 if(split!="train" and self.eval and self.eval.sliding_window):
                     if(self.eval.window_target):
-                      voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window_target, self.eval.stride_target)     
+                      voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window_target, self.eval.stride_target)
                     else:
-                      voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window, self.eval.stride)                  
-             
+                      voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window, self.eval.stride)
+
                     voutputs = torch.cat([torch.cat(list(row), dim=-1) for row in list(voutputs)], dim=-2)
 
                 ## Update metrics
@@ -170,13 +175,14 @@ class Evaluator:
                 vdata = (input_windows, label_windows)
 
             preprocessed_batch = preprocess_batch(vdata, self.preprocessor)
-            voutputs = get_batch_predictions_eval(preprocessed_batch, model, self.device, preprocessor=self.preprocessor)
+            with torch.autocast(device_type='cuda', dtype=self.amp_dtype, enabled=self.amp):
+                voutputs = get_batch_predictions_eval(preprocessed_batch, model, self.device, preprocessor=self.preprocessor)
 
             if(split!="train" and self.eval and self.eval.sliding_window):
                 if(self.eval.window_target):
-                    voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window_target, self.eval.stride_target)     
+                    voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window_target, self.eval.stride_target)
                 else:
-                    voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window, self.eval.stride)       
+                    voutputs = voutputs.view(n_vertical, n_horizontal, batch_size, self.eval.window, self.eval.stride)
                 voutputs = torch.cat([torch.cat(list(row), dim=-1) for row in list(voutputs)], dim=-2)
 
         image_counter = epoch%(5*5)//5 #Due to log_epochs being 5 and rotating 5 images
