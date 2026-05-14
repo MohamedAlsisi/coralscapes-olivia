@@ -34,20 +34,28 @@ def get_batch_predictions(data, model, device, loss_fn = None):
         inputs, labels = data
         inputs = inputs.to(device).float()
         labels = labels.to(device).long()
- 
-        if(loss_fn):
+
+
+        # I commented this code block -H
+        # if(loss_fn):
+        #     outputs = model(inputs)
+        #     # Extract logits tensor from HuggingFace or dict outputs
+        #     logits = outputs
+        #     if hasattr(outputs, "logits"):
+        #         logits = outputs.logits
+        #     elif isinstance(outputs, dict) and "out" in outputs:
+        #         logits = outputs["out"]
+        #     # Interpolate logits to match label spatial dims
+        #     logits = torch.nn.functional.interpolate(logits, size=labels.shape[-2:], mode="bilinear", align_corners=False)
+        #     loss = loss_fn(logits, labels)
+        # else:
+        #     outputs = model(inputs, labels = labels)
+
+        
+        # I added this code block back -H
+        if(loss_fn):   
             outputs = model(inputs)
-            # Extract logits tensor from HuggingFace or dict outputs
-            logits = outputs
-            if hasattr(outputs, "logits"):
-                logits = outputs.logits
-            elif isinstance(outputs, dict) and "out" in outputs:
-                logits = outputs["out"]
-            # Interpolate logits to match label spatial dims
-            logits = torch.nn.functional.interpolate(logits, size=labels.shape[-2:], mode="bilinear", align_corners=False)
-            loss = loss_fn(logits, labels)
-        else:
-            outputs = model(inputs, labels = labels)
+            loss = loss_fn(outputs, labels)
 
     if("pixel_values" and "mask_labels" in data):
         outputs = model(
@@ -201,15 +209,22 @@ class Benchmark_Run:
             scheduler = training_hyperparameters.scheduler.pop("type", None)
             self.scheduler = eval(scheduler)(self.optimizer, **training_hyperparameters.scheduler)
 
+        # I commented the following code block -H
+        # if(training_hyperparameters.loss):
+        #     loss = training_hyperparameters.loss.pop("type", None)
+            
+        #     # Extract weights if provided
+        #     class_weights = training_hyperparameters.pop("class_weights", None)
+        #     if class_weights is not None:
+        #         class_weights = class_weights.to(device)
+                
+        #     self.loss = get_loss_fn(loss, training_hyperparameters.loss, weight=class_weights)
+        
+        
+        # I added this code block back -H
         if(training_hyperparameters.loss):
             loss = training_hyperparameters.loss.pop("type", None)
-            
-            # Extract weights if provided
-            class_weights = training_hyperparameters.pop("class_weights", None)
-            if class_weights is not None:
-                class_weights = class_weights.to(device)
-                
-            self.loss = get_loss_fn(loss, training_hyperparameters.loss, weight=class_weights)
+            self.loss = get_loss_fn(loss, training_hyperparameters.loss)
         else:
             self.loss = None # In the case of HF models, the loss is already included in the model
 
