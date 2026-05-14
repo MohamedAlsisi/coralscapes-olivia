@@ -35,9 +35,9 @@ def launch_benchmark(train_loader, val_loader, test_loader, benchmark_run, logge
         end_epoch = benchmark_run.training_hyperparameters["epochs"]
 
     if hasattr(benchmark_run, "preprocessor"):
-        evaluator = Evaluator(N_classes = benchmark_run.N_classes, device = benchmark_run.device, preprocessor = benchmark_run.preprocessor, eval_params=benchmark_run.eval)  
+        evaluator = Evaluator(N_classes = benchmark_run.N_classes, device = benchmark_run.device, preprocessor = benchmark_run.preprocessor, eval_params=benchmark_run.eval, amp=getattr(benchmark_run, "amp", False), amp_dtype=getattr(benchmark_run, "amp_dtype", None))
     else:
-        evaluator = Evaluator(N_classes = benchmark_run.N_classes, device = benchmark_run.device, eval_params=benchmark_run.eval)  
+        evaluator = Evaluator(N_classes = benchmark_run.N_classes, device = benchmark_run.device, eval_params=benchmark_run.eval, amp=getattr(benchmark_run, "amp", False), amp_dtype=getattr(benchmark_run, "amp_dtype", None))
         
     early_stopping = EarlyStopping(patience=50, verbose=True, run_name=benchmark_run.run_name)
     val_iou_history = []
