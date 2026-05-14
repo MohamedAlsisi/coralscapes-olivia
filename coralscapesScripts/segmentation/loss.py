@@ -37,8 +37,17 @@ class CombinedCrossEntropyDiceLoss(torch.nn.Module):
         # Combine losses
         total_loss = self.weight_ce * ce_loss + self.weight_dice * dice_loss
         return total_loss
+# add original get_loss_fn back -H
+def get_loss_fn(loss_name, loss_params):
+    if loss_name == 'cross_entropy':
+        return torch.nn.CrossEntropyLoss(ignore_index = 0, **loss_params)
+    elif loss_name == 'dice':
+        return smp.losses.DiceLoss(mode = "multiclass", ignore_index = 0, **loss_params)
+    elif loss_name == 'cross_entropy+dice':
+        return CombinedCrossEntropyDiceLoss(ignore_index = 0, **loss_params)
 
-def get_loss_fn(loss_name, loss_params, weight=None):
+# Renamed modified get_loss_fn to get_loss_fnV2 -H
+def get_loss_fnV2(loss_name, loss_params, weight=None):
     if loss_name == 'cross_entropy':
         return torch.nn.CrossEntropyLoss(weight=weight, ignore_index=0, **loss_params)
     elif loss_name == 'dice':
